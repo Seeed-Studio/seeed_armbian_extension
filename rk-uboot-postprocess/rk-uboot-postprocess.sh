@@ -130,6 +130,11 @@ _seeed_rk3576_spl_loader() {
 		       -e "s|^IDB_PATH=.*$|IDB_PATH=idbloader.img|" $rkboot_ini_v5
 		run_host_x86_binary_logged $RKBIN_DIR/tools/boot_merger $rkboot_ini_v5
 		rm -f $rkboot_ini_v5
+		# Gate-free target_files append: boards without BOOT_SUPPORT_SPI
+		# never reach the SPI backstop, so this path must ship it itself.
+		[[ -f spl_loader_maskrom.bin ]] ||
+			exit_with_error "v5 boot_merger produced no spl_loader_maskrom.bin" "${BOARD}"
+		target_files+=" spl_loader_maskrom.bin"
 		display_alert "maskrom spl_loader (v5) ready for deb packaging" \
 			"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
 		return 0
@@ -159,13 +164,13 @@ _seeed_rk3576_spl_loader() {
 	# Ship spl_loader_maskrom.bin for every board: the SPI-gated
 	# packaging hook silently dropped it on non-BOOT_SUPPORT_SPI boards
 	# (industrial / module-devkit); target_files here is gate-free.
-	cp rk3576_spl_loader_*.bin spl_loader_maskrom.bin 2>/dev/null && {
-		display_alert "maskrom spl_loader ready for deb packaging" \
-			"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
-		target_files+=" spl_loader_maskrom.bin"
-		display_alert "maskrom spl_loader added to u-boot deb" \
-			"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
-	}
+	# The INI's PATH= is version-pinned by rkbin, hence the glob.
+	compgen -G 'rk3576_spl_loader_*.bin' > /dev/null ||
+		exit_with_error "boot_merger produced no rk3576_spl_loader_*.bin" "${BOARD}"
+	cp rk3576_spl_loader_*.bin spl_loader_maskrom.bin
+	target_files+=" spl_loader_maskrom.bin"
+	display_alert "maskrom spl_loader ready for deb packaging" \
+		"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
 }
 
 # --- RK3588: inline INI (rkbin-tools has no RK3588MINIALL.ini) + boot_merger ---
@@ -236,13 +241,12 @@ RK3588EOF
 		-d "${spl_bin_path}:spl/u-boot-spl.bin" idbloader.img
 
 	# Same gate-free ship as the RK3576 path above.
-	cp rk3588_spl_loader*.bin spl_loader_maskrom.bin 2>/dev/null && {
-		display_alert "maskrom spl_loader ready for deb packaging" \
-			"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
-		target_files+=" spl_loader_maskrom.bin"
-		display_alert "maskrom spl_loader added to u-boot deb" \
-			"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
-	}
+	[[ -f rk3588_spl_loader.bin ]] ||
+		exit_with_error "boot_merger produced no rk3588_spl_loader.bin" "${BOARD}"
+	cp rk3588_spl_loader.bin spl_loader_maskrom.bin
+	target_files+=" spl_loader_maskrom.bin"
+	display_alert "maskrom spl_loader ready for deb packaging" \
+		"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
 }
 
 # SPI hook backstop: shipping moved to the spl-blobs hooks (gate-free);
@@ -273,10 +277,11 @@ function pre_umount_final_image__902_export_production_loaders() {
 
 	# OP-TEE secure-rootfs has an unsigned bootchain; only the full
 	# signed profile belongs in loaders/secure.
-	if rk_full_secure_boot_enabled; then
+	# Guarded: rk-secure-boot's common.sh is only sourced on secure builds.
+	sec="plain"
+	if declare -F rk_full_secure_boot_enabled >/dev/null &&
+		rk_full_secure_boot_enabled; then
 		sec="secure"
-	else
-		sec="plain"
 	fi
 
 	out_dir="${DEST}/images/${BOARD}/loaders/${sec}"
