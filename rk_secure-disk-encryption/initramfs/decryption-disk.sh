@@ -87,6 +87,12 @@ get_cmdline_boot_disk() {
         esac
     done
 
+    # Bootstd bootmeth exports devnum via env_set_hex ("0x1"); distro-boot
+    # setenv used decimal. The token lands verbatim in bootargs; accept both.
+    case "${devnum:-}" in
+        0x*) devnum="${devnum#0x}" ;;
+    esac
+
     case "${devtype:-}" in
         mmc)
             [ -b "/dev/mmcblk${devnum:-}" ] || return 1
@@ -193,16 +199,42 @@ stop_tee_supplicant() {
 
 log_step "[Decryption-disk] ENTER 0-decryption-disk"
 
-BOOT_DISK="$(get_cmdline_boot_disk || true)"
+# init-top runs before PCIe/NVMe enumeration completes; on nvme boards the
+# boot disk (and its partitions) appear seconds after /init starts. Poll for
+# both the anchor device and the security partition before giving up.
+DEV_WAIT_TIMEOUT="${DEV_WAIT_TIMEOUT:-30}"
+DEV_WAIT_INTERVAL=1
+
+BOOT_DISK=""
+SECURITY_DEV=""
+elapsed=0
+while [ "$elapsed" -lt "$DEV_WAIT_TIMEOUT" ]; do
+    BOOT_DISK="$(get_cmdline_boot_disk || true)"
+    if [ -n "$BOOT_DISK" ]; then
+        SECURITY_DEV="$(first_match_on_disk PARTLABEL=security "${BOOT_DISK}" || true)"
+    else
+        # Token present but anchor disk missing -> keep waiting, never
+        # degrade to the unanchored first match (wrong disk on clones).
+        if ! grep -q "armbian.bootdev=" /proc/cmdline 2>/dev/null; then
+            SECURITY_DEV="$(first_match_on_disk PARTLABEL=security "" || true)"
+        fi
+        [ -n "$SECURITY_DEV" ] || { sleep "$DEV_WAIT_INTERVAL"; elapsed=$((elapsed + 1)); continue; }
+    fi
+    [ -n "$SECURITY_DEV" ] && break
+    sleep "$DEV_WAIT_INTERVAL"
+    elapsed=$((elapsed + 1))
+done
+
 if [ -n "$BOOT_DISK" ]; then
     log_step "[Decryption-disk] Boot disk from cmdline: ${BOOT_DISK}"
+elif grep -q "armbian.bootdev=" /proc/cmdline 2>/dev/null; then
+    log_step "[Decryption-disk] Boot disk token present but device not up after ${DEV_WAIT_TIMEOUT}s"
 else
     log_step "[Decryption-disk] No boot disk token on cmdline, using device scan order"
 fi
 
-SECURITY_DEV="$(first_match_on_disk PARTLABEL=security "${BOOT_DISK:-}" || true)"
 if [ -z "$SECURITY_DEV" ]; then
-    log_step "[Decryption-disk] Error: cannot resolve security partition by PARTLABEL=security"
+    log_step "[Decryption-disk] Error: cannot resolve security partition by PARTLABEL=security after ${DEV_WAIT_TIMEOUT}s"
     blkid 2>/dev/null || true
     exit 1
 fi
