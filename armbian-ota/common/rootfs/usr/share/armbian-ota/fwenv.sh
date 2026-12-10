@@ -42,6 +42,11 @@ fw_env_boot_disk() {
 
     devtype="$(fw_env_cmdline_value armbian.bootdev)"
     num="$(fw_env_cmdline_value armbian.bootdevnum)"
+    # Bootstd bootmeth exports devnum via env_set_hex ("0x1"); distro-boot
+    # setenv used decimal. The token lands verbatim in bootargs; accept both.
+    case "${num}" in
+        0x*) num="${num#0x}" ;;
+    esac
     if [ -n "${devtype}" ] && [ -n "${num}" ]; then
         case "${devtype}" in
             mmc)  [ -b "/dev/mmcblk${num}" ] && { printf '%s\n' "/dev/mmcblk${num}"; return 0; } ;;
