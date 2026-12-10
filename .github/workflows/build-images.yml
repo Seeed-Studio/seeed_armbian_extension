@@ -6,16 +6,17 @@ on:
   workflow_dispatch:
     inputs:
       # ── Build source (which armbian-build branch to build from).
+      # Bare branch means <owner>/armbian-build:branch; repo name defaults main.
       armbian_build_repo:
-        description: "[owner/]armbian-build:branch"
+        description: "[owner/][armbian-build:]branch"
         required: false
         type: string
-        default: "armbian-build:main"
+        default: "main"
 
       # ── Kernel override: "default" keeps the build pin; a repo-less form
       # (bare branch or linux-rockchip:branch) implies <owner>/linux-rockchip.
       linux_rockchip_repo:
-        description: "[owner/]linux-rockchip:branch"
+        description: "[owner/][linux-rockchip:]branch"
         required: false
         type: string
         default: "default"
@@ -156,21 +157,21 @@ jobs:
 
           # Skip missing boards; on API errors, keep them and fail at build.
           import urllib.request, urllib.error
-          ab_repo = os.environ.get("AB_REPO", "").strip()
-          if not ab_repo:
-              ab_repo = "armbian-build:main"
-          # Auto-prepend repo owner if not specified (repo:branch → owner/repo:branch)
-          if "/" not in ab_repo.split(":")[0]:
-              owner = os.environ["GITHUB_REPOSITORY_OWNER"]
-              repo_part, _, branch_part = ab_repo.partition(":")
-              ab_repo = f"{owner}/{repo_part}:{branch_part}"
-          repo, _, branch = ab_repo.partition(":")
-          branch = branch or "main"
+          ab_repo = os.environ.get("AB_REPO", "").strip() or "main"
+          # Mirror linux_rockchip_repo: bare value = branch; owner defaults
+          # to this repo's. repo:branch takes the repo part verbatim.
+          repo, sep, branch = ab_repo.partition(":")
+          if not sep:
+              repo, branch = "armbian-build", ab_repo
+          if "/" not in repo:
+              repo = f"{os.environ['GITHUB_REPOSITORY_OWNER']}/{repo}"
           expected_repo = f"{os.environ['GITHUB_REPOSITORY_OWNER']}/armbian-build"
           if repo != expected_repo:
               raise SystemExit(
                   f"ERROR: build source repo must be {expected_repo}, got {repo}; "
                   "promote and page deployment share that repository contract")
+          branch = branch or "main"
+          ab_repo = f"{repo}:{branch}"
 
           # Kernel override: "default" keeps the build pin; a bare branch
           # means <owner>/linux-rockchip:branch.
