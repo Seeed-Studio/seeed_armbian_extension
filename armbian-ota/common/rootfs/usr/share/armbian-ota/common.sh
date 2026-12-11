@@ -926,6 +926,8 @@ ota_process_encrypted_payload() {
     [ "${dec_sha}" = "${manifest_sha}" ] \
         || error_exit "Decrypted payload SHA256 (${dec_sha}) does not match signed manifest (${manifest_sha})"
 
+    rm -f "${enc_tar}"
+
     log_info "OTA payload decrypted and authenticated (SHA256 matches signed manifest)"
 }
 
