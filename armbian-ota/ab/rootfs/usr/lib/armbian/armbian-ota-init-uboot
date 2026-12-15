@@ -102,6 +102,10 @@ detect_ab_boot_configuration() {
     if [ -z "${BOOT_DEVTYPE}" ] || [ -z "${BOOT_DEVNUM}" ]; then
         read -r BOOT_DEVTYPE BOOT_DEVNUM <<< "$(get_uboot_bootdev_from_part "${boot_a_dev}" || true)"
     fi
+    # v5 cmdline devnum is hex ("0x0"); ab_select_boot_part compares decimal.
+    case "${BOOT_DEVNUM}" in
+        0x*) BOOT_DEVNUM="${BOOT_DEVNUM#0x}" ;;
+    esac
     if [ -z "${BOOT_DEVTYPE}" ] || [ -z "${BOOT_DEVNUM}" ]; then
         error_exit "Unsupported boot_a device for U-Boot bootcmd generation: ${boot_a_dev}"
     fi
