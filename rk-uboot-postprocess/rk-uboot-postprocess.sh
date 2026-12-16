@@ -164,10 +164,12 @@ _seeed_rk3576_spl_loader() {
 	# Ship spl_loader_maskrom.bin for every board: the SPI-gated
 	# packaging hook silently dropped it on non-BOOT_SUPPORT_SPI boards
 	# (industrial / module-devkit); target_files here is gate-free.
-	# The INI's PATH= is version-pinned by rkbin, hence the glob.
+	# Glob: INI PATH= is version-pinned; cp must fail loud, never
+	# register a missing file in target_files.
 	compgen -G 'rk3576_spl_loader_*.bin' > /dev/null ||
 		exit_with_error "boot_merger produced no rk3576_spl_loader_*.bin" "${BOARD}"
-	cp rk3576_spl_loader_*.bin spl_loader_maskrom.bin
+	cp rk3576_spl_loader_*.bin spl_loader_maskrom.bin ||
+		exit_with_error "failed to stage spl_loader_maskrom.bin" "${BOARD}"
 	target_files+=" spl_loader_maskrom.bin"
 	display_alert "maskrom spl_loader ready for deb packaging" \
 		"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
@@ -243,7 +245,8 @@ RK3588EOF
 	# Same gate-free ship as the RK3576 path above.
 	[[ -f rk3588_spl_loader.bin ]] ||
 		exit_with_error "boot_merger produced no rk3588_spl_loader.bin" "${BOARD}"
-	cp rk3588_spl_loader.bin spl_loader_maskrom.bin
+	cp rk3588_spl_loader.bin spl_loader_maskrom.bin ||
+		exit_with_error "failed to stage spl_loader_maskrom.bin" "${BOARD}"
 	target_files+=" spl_loader_maskrom.bin"
 	display_alert "maskrom spl_loader ready for deb packaging" \
 		"$(du -h spl_loader_maskrom.bin | cut -f1)" "info"
