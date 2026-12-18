@@ -1,0 +1,16 @@
+Source: rtl8111h-led-dkms
+Section: contrib/kernel
+Priority: optional
+Maintainer: Seeed Studio <support@seeed.com>
+Build-Depends: debhelper (>=11~), dkms (<< 3.0.3-3~) | dh-sequence-dkms
+Standards-Version: 4.6.2.1
+
+Package: rtl8111h-led-dkms
+Architecture: any
+Multi-Arch: foreign
+Depends: dkms (>= 1.95), ${misc:Depends}
+Description: RJ45 LED mode module for RTL8111H in DKMS format
+  Applies the fixed LED mode (0x8222: LED1 green = link, LED2 yellow =
+  rx activity) to the RTL8111H volatile LED register (IO 0x18) whenever
+  the in-tree r8168 driver binds the device. Seeed reComputer carriers
+  have no LED EEPROM.

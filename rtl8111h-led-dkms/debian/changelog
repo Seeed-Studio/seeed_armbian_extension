@@ -1,0 +1,8 @@
+rtl8111h-led-dkms (1.0.0-1) stable; urgency=medium
+
+  * Initial package: apply the fixed RJ45 LED mode (0x8222) to the
+    RTL8111H volatile LED register (IO 0x18) whenever r8168 binds
+  * Ship /etc/modules-load.d/rtl8111h-led.conf: the module is a pure
+    notifier, udev cannot autoload it
+
+ -- Seeed Studio <techsupport@seeed.cc>  Fri, 18 Dec 2026 10:00:00 +0800
