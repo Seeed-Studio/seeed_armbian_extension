@@ -252,6 +252,11 @@ jobs:
             build_deps: ''
             build_cmd: bash build-usbdevice-deb.sh
 
+          - name: rtl8111h-led-dkms
+            source_dir: rtl8111h-led-dkms
+            build_deps: dh-sequence-dkms
+            build_cmd: DEB_BUILD_OPTIONS="noddebs" dpkg-buildpackage -us -uc -b
+
           # camera-engine-rkaiq is built by the dedicated build-camera-engine
           # job below (cross toolchain); on its failure the publish job falls
           # back to prebuilt/ on the source branch.
