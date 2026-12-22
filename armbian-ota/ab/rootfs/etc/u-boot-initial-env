@@ -1,6 +1,5 @@
-# Default values for first-time A/B U-Boot environment initialization.
-# This is a libubootenv key=value file; each environment value must remain on
-# one physical line.
+# First-boot defaults for the A/B U-Boot environment (libubootenv format):
+# each value must stay on one physical line.
 
 # Slot state
 boot_slot=a
@@ -13,19 +12,13 @@ slot_retry_left=3
 # The sub keeps the counter decimal: hush test reads setexpr hex as 0.
 ab_preboot=if test "${ota_in_progress}" = "1"; then if test "${slot_retry_left}" -gt ${slot_retry_max}; then setenv slot_retry_left ${slot_retry_max}; fi; if test "${slot_retry_left}" -gt 0; then setexpr slot_retry_left ${slot_retry_left} - 1; setexpr slot_retry_left sub 0x "" ${slot_retry_left}; saveenv; else setenv boot_slot ${boot_success}; setenv ota_in_progress 0; setenv slot_retry_left ${slot_retry_max}; saveenv; reset; fi; fi
 
-# Select the active A/B boot partition number on the configured boot device.
-# Single template serves both U-Boot lineages (2017.09 and v5): it only uses
-# test/part list/setenv, which both hush implementations share.
+# Boot partition number of the active slot on the configured boot device.
+# Shared by both U-Boot lineages (2017.09, v5): stick to test, part list, setenv.
 ab_select_boot_part=if test "${devtype}" = "${ab_boot_devtype}" && test "${devnum}" = "${ab_boot_devnum}"; then if test "${boot_slot}" = "b"; then setenv ab_scan_part ${distro_bootpart_b}; else setenv ab_scan_part ${distro_bootpart_a}; fi; else part list ${devtype} ${devnum} -bootable devplist; setenv ab_scan_part ${devplist%% *}; fi
 
 # Raw FIT boot path
 ab_select_fit_slot=if test "${boot_slot}" = "b"; then setenv boot_fit_part boot_b; else setenv boot_fit_part boot_a; fi
 
-# Dispatch to the mode set by armbian-ota-init-uboot. armbian.bootdev
-# anchors the initramfs partition lookup; it must ride on bootargs before
-# ab_preboot's saveenv can persist it.
-# Filesystem leg works on both lineages: v5 uses the targeted bootflow
-# scan, 2017.09 (no bootflow command) falls through to the direct
-# /boot.scr load. The fallback lives here because a CRC-valid env blob
-# shadows the compiled defaults.
-bootcmd=run ab_preboot; setenv bootargs "${bootargs} armbian.bootdev=${devtype} armbian.bootdevnum=${devnum}"; if test "${ab_boot_mode}" = "raw-fit"; then run ab_select_fit_slot; setenv bootargs "${bootargs} armbian.slot=${boot_slot}"; boot_fit; else run ab_select_boot_part; if test -z "${ab_scan_part}"; then setenv ab_scan_part 1; fi; bootflow scan -b ${devtype}${devnum}:${ab_scan_part}; ext4load ${devtype} ${devnum}:${ab_scan_part} ${scriptaddr} /boot.scr && source ${scriptaddr}; fi
+# armbian.bootdev anchors the initramfs lookup and must hit bootargs after ab_preboot.
+# 2017.09 has no bootflow: its boot.scr fallback needs distro_bootpart (default 1).
+bootcmd=run ab_preboot; setenv bootargs "${bootargs} armbian.bootdev=${devtype} armbian.bootdevnum=${devnum}"; if test "${ab_boot_mode}" = "raw-fit"; then run ab_select_fit_slot; setenv bootargs "${bootargs} armbian.slot=${boot_slot}"; boot_fit; else run ab_select_boot_part; if test -z "${ab_scan_part}"; then setenv ab_scan_part 1; fi; bootflow scan -b ${devtype}${devnum}:${ab_scan_part}; ext4load ${devtype} ${devnum}:${ab_scan_part} ${scriptaddr} /boot.scr && setenv distro_bootpart ${ab_scan_part} && source ${scriptaddr}; fi
