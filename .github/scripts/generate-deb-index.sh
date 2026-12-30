@@ -55,16 +55,6 @@ classify() {
         return
     fi
     case "$name" in
-        linux-image-*|linux-headers-*|linux-dtb-*|linux-source-*|linux-libc-dev-*)
-            echo "Kernel"
-            ;;
-        # Armbian convention: linux-u-boot-${BOARD}_* — no extra dash between
-        # "linux-u-boot" and the board name. Match the prefix so every board
-        # (devkit, module-devkit, industrial, ...) lands in one U-Boot bucket;
-        # enumerating board names drops new boards into "Other".
-        linux-u-boot-*)
-            echo "U-Boot"
-            ;;
         armbian-ota*|recomputer-*ota*)
             echo "OTA / Recovery"
             ;;
@@ -135,8 +125,6 @@ pool_path_for() {
 
 # ── Category order & display ─────────────────────────────────────────────────
 CATEGORY_ORDER=(
-    "Kernel"
-    "U-Boot"
     "Rockchip Firmware"
     "Camera (rkaiq)"
     "Morse Wi-Fi"
