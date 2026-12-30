@@ -110,7 +110,7 @@ ab_reformat_target_root() {
     local mount_dev="$1"
     local label="$2"
     local root_type="$3"
-    local mkfs_opts="-F -q"
+    local mkfs_opts="-F -q -b 4096"
     local old_uuid residue_mnt residue_try
 
     if ! command -v mkfs.ext4 >/dev/null 2>&1; then

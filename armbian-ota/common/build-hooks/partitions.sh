@@ -89,6 +89,7 @@ function ota_partition_append() {
 }
 
 # Filesystem formatting
+# -b 4096: the default follows the mkfs tool, a 1 KiB block userdata halves 4K random write IOPS.
 function ota_partition_format_ext4() {
     local title="$1"
     local dev="$2"
@@ -97,7 +98,7 @@ function ota_partition_format_ext4() {
 
     check_loop_device "${dev}"
     display_alert "${title}" "Formatting ${description} (${dev}) as ext4 with label ${label}" "info"
-    run_host_command_logged mkfs.ext4 -q -L "${label}" "${dev}" ||
+    run_host_command_logged mkfs.ext4 -q -b 4096 -L "${label}" "${dev}" ||
         exit_with_error "Failed to format ${description} as ext4" "${dev}"
 }
 
@@ -120,7 +121,7 @@ function ota_partition_format_luks_ext4() {
         exit_with_error "Failed to luksFormat ${description}" "${dev}"
     printf '%s' "${CRYPTROOT_PASSPHRASE}" | run_host_command_logged cryptsetup luksOpen "${dev}" "${mapper_name}" - ||
         exit_with_error "Failed to unlock encrypted ${description}" "${dev}"
-    run_host_command_logged mkfs.ext4 -q -L "${label}" "${mapper_dev}" || {
+    run_host_command_logged mkfs.ext4 -q -b 4096 -L "${label}" "${mapper_dev}" || {
         run_host_command_logged cryptsetup luksClose "${mapper_name}" || true
         exit_with_error "Failed to format encrypted ${description}" "${mapper_dev}"
     }
