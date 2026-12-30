@@ -292,7 +292,7 @@ ota_reformat_rootfs() {
     fi
 
     # Point of no return: the old fs is now only on-disk data.
-    mkfs_opts="-F -q -L armbi_root"
+    mkfs_opts="-F -q -b 4096 -L armbi_root"
     # Replay the fs UUID so rootdev= keeps resolving (auto-decrypt skips it:
     # ROOT_UUID is the LUKS container UUID, not the fs one).
     if [ "${AUTO_DECRYPT_MODE:-0}" -eq 0 ] && [ -n "${ROOT_UUID}" ]; then
