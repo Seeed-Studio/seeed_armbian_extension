@@ -165,6 +165,7 @@ ab_env_slot_boot_ready() {
     [[ "${boot_part_selector}" == *ab_boot_devtype* &&
         "${boot_part_selector}" == *boot_slot* &&
         "${boot_part_selector}" == *ab_scan_part* &&
+        "${bootcmd}" == *'env exists rkimg_bootdev'* &&
         "${bootcmd}" == *'${devtype}${devnum}:'* &&
         "${bootcmd}" == *'ext4load'* &&
         "${bootcmd}" == *'source ${scriptaddr}'* &&
