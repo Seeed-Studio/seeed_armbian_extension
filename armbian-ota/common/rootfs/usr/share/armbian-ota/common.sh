@@ -67,18 +67,15 @@ ota_staging_payload_bytes() {
     # stdout is the value channel here, so the reason goes to stderr
     listing="$(tar -tvf "${package_path}" 2>/dev/null)" ||
         error_exit "Cannot list OTA package for staging estimation: ${package_path}" >&2
+    # Shape from the listing, like ota_assert_dual_payload: older packages have no BOOT_KIND.
+    boot_staged="$(ota_staging_member_size "${listing}" "boot.itb")"
+    [ "${boot_staged}" -gt 0 ] || boot_staged="$(ota_staging_member_size "${listing}" "boot.tar.*")"
     root_staged="$(ota_staging_member_size "${listing}" "rootfs.tar.*")"
-    if [ "$(package_env_get_value "BOOT_KIND" || true)" = "itb" ]; then
-        boot_staged="$(ota_staging_member_size "${listing}" "boot.itb")"
-    else
-        boot_staged="$(ota_staging_member_size "${listing}" "boot.tar.*")"
-    fi
     [ "${root_staged}" -gt 0 ] && [ "${boot_staged}" -gt 0 ] ||
         error_exit "OTA package has no rootfs/boot member for staging estimation: ${package_path}" >&2
 
-    # Encrypted: the decrypted plaintext tar (within one AES block of the
-    # ciphertext) coexists with the .enc until verification drops it.
-    if [ "$(package_env_get_value "OTA_ENCRYPTED" || true)" = "yes" ]; then
+    # Encrypted: the plaintext tar and its .enc coexist until verification drops the .enc.
+    if [ "$(ota_staging_member_size "${listing}" "rootfs.tar.*[.]enc")" -gt 0 ]; then
         root_staged=$((root_staged * 2))
     fi
     printf '%s\n' "$((root_staged + boot_staged))"
