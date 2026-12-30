@@ -13,8 +13,9 @@ slot_retry_left=3
 ab_preboot=if test "${ota_in_progress}" = "1"; then if test "${slot_retry_left}" -gt ${slot_retry_max}; then setenv slot_retry_left ${slot_retry_max}; fi; if test "${slot_retry_left}" -gt 0; then setexpr slot_retry_left ${slot_retry_left} - 1; setexpr slot_retry_left sub 0x "" ${slot_retry_left}; saveenv; else setenv boot_slot ${boot_success}; setenv ota_in_progress 0; setenv slot_retry_left ${slot_retry_max}; saveenv; reset; fi; fi
 
 # Boot partition number of the active slot on the configured boot device.
-# Shared by both U-Boot lineages (2017.09, v5): stick to test, part list, setenv.
-ab_select_boot_part=if test "${devtype}" = "${ab_boot_devtype}" && test "${devnum}" = "${ab_boot_devnum}"; then if test "${boot_slot}" = "b"; then setenv ab_scan_part ${distro_bootpart_b}; else setenv ab_scan_part ${distro_bootpart_a}; fi; else part list ${devtype} ${devnum} -bootable devplist; setenv ab_scan_part ${devplist%% *}; fi
+# Shared by both U-Boot lineages (2017.09, v5): stick to test, for, part list, setenv.
+# First entry by a for loop: hush expands ${var%% *} to an empty string.
+ab_select_boot_part=if test "${devtype}" = "${ab_boot_devtype}" && test "${devnum}" = "${ab_boot_devnum}"; then if test "${boot_slot}" = "b"; then setenv ab_scan_part ${distro_bootpart_b}; else setenv ab_scan_part ${distro_bootpart_a}; fi; else setenv devplist; part list ${devtype} ${devnum} -bootable devplist; setenv ab_scan_part; for ab_p in ${devplist}; do if test -z "${ab_scan_part}"; then setenv ab_scan_part ${ab_p}; fi; done; fi
 
 # Raw FIT boot path
 ab_select_fit_slot=if test "${boot_slot}" = "b"; then setenv boot_fit_part boot_b; else setenv boot_fit_part boot_a; fi

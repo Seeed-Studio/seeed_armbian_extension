@@ -162,9 +162,11 @@ ab_env_slot_boot_ready() {
     # Filesystem leg: selector feeds ab_scan_part (env values stay raw,
     # unexpanded ${devtype}${devnum}:), bootflow scan first with the
     # ext4load+source fallback carrying the bootdev token.
+    # Also rejects ${var%% *} (empty in hush) and a missing 2017.09 devtype probe.
     [[ "${boot_part_selector}" == *ab_boot_devtype* &&
         "${boot_part_selector}" == *boot_slot* &&
         "${boot_part_selector}" == *ab_scan_part* &&
+        "${boot_part_selector}" != *'%%'* &&
         "${bootcmd}" == *'env exists rkimg_bootdev'* &&
         "${bootcmd}" == *'${devtype}${devnum}:'* &&
         "${bootcmd}" == *'ext4load'* &&
