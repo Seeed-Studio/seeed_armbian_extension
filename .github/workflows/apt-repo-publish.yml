@@ -7,35 +7,6 @@ on:
         description: 'Package sources branch/tag'
         required: false
         default: 'deb_source'
-      armbian_build_ref:
-        description: 'Seeed-Studio/armbian-build branch/tag'
-        required: false
-        default: 'main'
-      build_rk3576:
-        description: 'recomputer-rk3576-devkit'
-        required: false
-        type: boolean
-        default: true
-      build_rk3576_module:
-        description: 'recomputer-rk3576-module-devkit'
-        required: false
-        type: boolean
-        default: true
-      build_rk3576_industrial:
-        description: 'recomputer-rk3576-industrial'
-        required: false
-        type: boolean
-        default: true
-      build_rk3588:
-        description: 'recomputer-rk3588-devkit'
-        required: false
-        type: boolean
-        default: true
-      build_kernel:
-        description: 'Build kernel debs (hotfix; U-Boot always builds) — default off, kernels come from official Armbian apt'
-        required: false
-        type: boolean
-        default: false
 
 # Keep an older APT deployment from replacing a newer project Pages site.
 concurrency:
@@ -43,131 +14,13 @@ concurrency:
   cancel-in-progress: false
 
 # ──────────────────────────────────────────────────
-# Single workflow: userspace debs (ARM) and kernel +
-# U-Boot debs (x86 cross-compile) build in parallel,
-# then publish merges everything into one APT repo.
+# Single workflow: userspace debs (ARM) and camera-engine
+# debs (x86 cross-compile) build in parallel, then publish
+# merges everything into one APT repo.
 # No cross-workflow release cache, no chained trigger.
 # ──────────────────────────────────────────────────
 
 jobs:
-  # ──────────────────────────────────────────────────
-  # Build a JSON matrix of boards from the dispatch
-  # input flags (workflow_dispatch is the only trigger,
-  # so every input always carries its default).
-  # ──────────────────────────────────────────────────
-  prepare:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      matrix: ${{ steps.gen.outputs.matrix }}
-      armbian_ref: ${{ steps.gen.outputs.armbian_ref }}
-    steps:
-      - name: Generate matrix
-        id: gen
-        env:
-          # Boolean dispatch inputs render directly as 'true'/'false'.
-          # Do NOT write `${{ inputs.X || 'true' }}`: boolean false is falsy,
-          # so `false || 'true'` evaluates to 'true' and unchecking a board
-          # would still build it.
-          INPUT_RK3576: ${{ inputs.build_rk3576 }}
-          INPUT_RK3576_MODULE: ${{ inputs.build_rk3576_module }}
-          INPUT_RK3576_INDUSTRIAL: ${{ inputs.build_rk3576_industrial }}
-          INPUT_RK3588: ${{ inputs.build_rk3588 }}
-          INPUT_BUILD_KERNEL: ${{ inputs.build_kernel }}
-          INPUT_REF: ${{ inputs.armbian_build_ref || 'main' }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          # Matrix entries: one uboot per selected board, one kernel per
-          # family when INPUT_BUILD_KERNEL is on. Kernel debs are
-          # family-scoped, so each kernel entry builds on the first
-          # selected board of its family — sibling boards would rebuild
-          # the same package and collide in the publish merge.
-          boards=()
-          [[ "${INPUT_RK3576}" == 'true' ]] && boards+=('recomputer-rk3576-devkit')
-          [[ "${INPUT_RK3576_MODULE}" == 'true' ]] && boards+=('recomputer-rk3576-module-devkit')
-          [[ "${INPUT_RK3576_INDUSTRIAL}" == 'true' ]] && boards+=('recomputer-rk3576-industrial')
-          [[ "${INPUT_RK3588}" == 'true' ]] && boards+=('recomputer-rk3588-devkit')
-          if [ ${#boards[@]} -eq 0 ]; then
-            echo "::error::No boards selected (enable at least one build_* input)."
-            exit 1
-          fi
-          family_of() {
-            case "$1" in
-              recomputer-rk3576-*) echo 'rk3576' ;;
-              recomputer-rk3588-*) echo 'rk3588' ;;
-              *)                   echo 'unknown' ;;
-            esac
-          }
-          matrix=''
-          for b in "${boards[@]}"; do
-            fam="$(family_of "$b")"
-            matrix+="{\"target\":\"uboot\",\"board\":\"${b}\",\"family\":\"${fam}\"},"
-          done
-          # Ref validation: chars in [A-Za-z0-9._-/] (branch/tag names)
-          if [[ ! "${INPUT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
-            echo "::error::Invalid armbian_build_ref: '${INPUT_REF}'"
-            exit 1
-          fi
-          # Existence check: warn (don't fail) if ref not found, fall back to main.
-          LSREMOTE=$(git ls-remote "https://github.com/Seeed-Studio/armbian-build.git" "${INPUT_REF}" 2>/dev/null || true)
-          if [[ -n "${LSREMOTE}" ]]; then
-            RESOLVED="${INPUT_REF}"
-          else
-            RESOLVED="main"
-            echo "::warning::Ref '${INPUT_REF}' not found in Seeed-Studio/armbian-build, using 'main'."
-          fi
-          echo "armbian_ref=${RESOLVED}" >> "$GITHUB_OUTPUT"
-          # Prepare fails explicitly if no selected board can host a requested
-          # family kernel. Do not bind it to a missing first board and report
-          # success with no kernel artifact. Industrial boards require their
-          # dedicated ref; main cannot silently satisfy that request.
-          seen_families=''
-          if [[ "${INPUT_BUILD_KERNEL}" == 'true' ]]; then
-            kernel_boards=()
-            requested_families=''
-            for b in "${boards[@]}"; do
-              fam="$(family_of "$b")"
-              [[ "${requested_families}" == *"|${fam}|"* ]] || \
-                requested_families="${requested_families}|${fam}|"
-              [[ "${seen_families}" == *"|${fam}|"* ]] && continue
-              if gh api "repos/Seeed-Studio/armbian-build/contents/config/boards/${b}.conf?ref=${RESOLVED}" --silent >/dev/null 2>&1 ||
-                 gh api "repos/Seeed-Studio/armbian-build/contents/config/boards/${b}.csc?ref=${RESOLVED}" --silent >/dev/null 2>&1; then
-                kernel_boards+=("${b}:${fam}")
-                seen_families="${seen_families}|${fam}|"
-              else
-                echo "::warning::No ${fam} kernel host board ${b} at ${RESOLVED}; trying another selected board."
-              fi
-            done
-            if [ ${#kernel_boards[@]} -eq 0 ]; then
-              echo "::error::build_kernel requested, but no selected board can host a kernel at ${RESOLVED}."
-              exit 1
-            fi
-            # Every requested family must be covered: a missing family would
-            # publish without that kernel deb and still report success.
-            for fam in ${requested_families//|/ }; do
-              [[ "${seen_families}" == *"|${fam}|"* ]] || {
-                echo "::error::No ${fam} kernel host board at ${RESOLVED}; refusing to publish without that family's kernel."
-                exit 1
-              }
-            done
-            # One kernel matrix entry per family, hosted on its first
-            # selected board that exists at the resolved ref.
-            for entry in "${kernel_boards[@]}"; do
-              matrix+="{\"target\":\"kernel\",\"board\":\"${entry%:*}\",\"family\":\"${entry##*:}\"},"
-            done
-          fi
-          matrix="[${matrix%,}]"
-          {
-            echo "matrix<<EOF"
-            echo "${matrix}"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-          echo "Selected boards: ${boards[*]}"
-          echo "U-Boot: every selected board; kernel entries: ${INPUT_BUILD_KERNEL} (families: ${seen_families//|/ })"
-          echo "armbian-build ref: ${RESOLVED}"
-
   # ──────────────────────────────────────────────────
   # Build all userspace packages on Debian Bookworm (oldest supported).
   # Binaries are forward-compatible with newer distros (trixie, noble, etc.)
@@ -342,123 +195,13 @@ jobs:
           if-no-files-found: error
 
   # ──────────────────────────────────────────────────
-  # Board debs (x86 cross-compile) via scripts/build.sh.
-  # Matrix target dimension, all entries parallel:
-  #   uboot  — per selected board, always (official apt has no U-Boot
-  #            for these boards)
-  #   kernel — per family, only with build_kernel (hotfix; official
-  #            apt hosts the vendor-seeed kernels)
-  # Boards missing from armbian_build_ref skip gracefully.
-  # Output: armbian-build/output/debs/*.deb
-  # ──────────────────────────────────────────────────
-  build-kernel-uboot:
-    needs: prepare
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        value: ${{ fromJson(needs.prepare.outputs.matrix) }}
-    steps:
-      - name: Checkout (for scripts/build.sh and extension)
-        uses: actions/checkout@v4
-
-      - name: Checkout armbian-build
-        uses: actions/checkout@v4
-        with:
-          repository: Seeed-Studio/armbian-build
-          ref: ${{ needs.prepare.outputs.armbian_ref }}
-          path: armbian-build
-          fetch-depth: 1
-
-      - name: Stage build.sh and install extension
-        run: |
-          EXT_DIR="$PWD"
-          mkdir -p armbian-build/userpatches/extensions
-          # armbian-build's extension search uses `find -type f` (no -L),
-          # which doesn't follow symlinks — a symlinked extension reads as
-          # 0 files and the framework falls back to fetching
-          # Seeed-Studio/seeed_armbian_extension from GitHub (which lacks
-          # the maskrom SPL hooks). Copy the repo instead so the local
-          # fork version wins.
-          rsync -a --exclude='.git' --exclude='.claude' --exclude='.omc' \
-            --exclude='.codegraph' --exclude='armbian-build' \
-            --exclude='*.w' --exclude='*.m' --exclude='*.bak' \
-            "${EXT_DIR}/" armbian-build/userpatches/extensions/seeed_armbian_extension/
-          cp scripts/build.sh armbian-build/build.sh
-          chmod +x armbian-build/build.sh
-          echo "Staged build.sh -> armbian-build/build.sh"
-          echo "Copied extension -> armbian-build/userpatches/extensions/seeed_armbian_extension"
-
-      - name: Check board exists in armbian-build ref
-        id: board_exists
-        env:
-          BOARD: ${{ matrix.value.board }}
-          TARGET: ${{ matrix.value.target }}
-          ARMBIAN_REF: ${{ needs.prepare.outputs.armbian_ref }}
-        run: |
-          if [ -f "armbian-build/config/boards/${BOARD}.conf" ] || [ -f "armbian-build/config/boards/${BOARD}.csc" ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Board ${BOARD} found in armbian-build ${ARMBIAN_REF}"
-          elif [[ "$TARGET" == 'kernel' ]]; then
-            echo "::error::Selected kernel host board ${BOARD} is missing from ${ARMBIAN_REF}; refusing a publish without the requested kernel."
-            exit 1
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Board ${BOARD} is not in armbian-build ${ARMBIAN_REF} yet; skipping this job's U-Boot build."
-          fi
-
-      - name: Install build dependencies
-        if: steps.board_exists.outputs.exists == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential gcc-aarch64-linux-gnu \
-            bc bison flex libssl-dev libelf-dev \
-            python3 device-tree-compiler swig \
-            cpio rsync curl wget git \
-            dwarves
-
-      - name: Compile kernel
-        if: ${{ matrix.value.target == 'kernel' && steps.board_exists.outputs.exists == 'true' }}
-        working-directory: armbian-build
-        env:
-          BOARD: ${{ matrix.value.board }}
-        run: |
-          ./build.sh --kernel -b "${BOARD}"
-
-      - name: Compile U-Boot
-        if: ${{ matrix.value.target == 'uboot' && steps.board_exists.outputs.exists == 'true' }}
-        working-directory: armbian-build
-        env:
-          BOARD: ${{ matrix.value.board }}
-        run: |
-          ./build.sh --uboot -b "${BOARD}"
-
-      - name: List built debs
-        if: steps.board_exists.outputs.exists == 'true'
-        env:
-          BOARD: ${{ matrix.value.board }}
-        run: |
-          echo "=== Built packages for ${BOARD} ==="
-          find armbian-build/output/debs -name '*.deb' -exec ls -lh {} \;
-
-      - name: Upload debs
-        if: steps.board_exists.outputs.exists == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: debs-${{ matrix.value.target }}-${{ matrix.value.board }}
-          path: armbian-build/output/debs/**/*.deb
-
-  # ──────────────────────────────────────────────────
   # Publish APT repository (aptly + GitHub Pages).
-  # Merges userspace + kernel/U-Boot debs (from the two
+  # Merges userspace + camera-engine debs (from the two
   # build jobs above) with prebuilt and SDK debs, then
   # regenerates the entire apt repo + an index HTML page.
   # ──────────────────────────────────────────────────
   publish:
-    needs: [build-userspace, build-kernel-uboot, build-camera-engine]
+    needs: [build-userspace, build-camera-engine]
     runs-on: ubuntu-latest
     permissions:
       contents: read
