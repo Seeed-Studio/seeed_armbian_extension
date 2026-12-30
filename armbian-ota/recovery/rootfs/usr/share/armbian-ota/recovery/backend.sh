@@ -394,8 +394,9 @@ recovery_start_ota() {
     recovery_require_tools
     recovery_require_transaction_store
     assert_package_mode_matches "${package_path}" "recovery"
-    # Only commit sweeps staging; a start killed mid-backup leaves GBs that skew the space gate.
-    rm -rf "${OTA_STAGING_DIR}"/backup.* 2>/dev/null || true
+    # Only commit sweeps staging; a start killed mid-backup or mid-stage leaves
+    # GBs that skew the space gate. armbianEnv.pre-ota must survive a retry.
+    rm -rf "${OTA_STAGING_DIR}"/backup.* "${OTA_STAGING_DIR}"/*.incoming 2>/dev/null || true
 
     # 1) cheapest checks first; dual-payload assertion on the extracted dir.
     recovery_check_package_metadata "${package_path}" "${force}"
